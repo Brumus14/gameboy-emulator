@@ -24,6 +24,7 @@ enum Region {
     InterruptEnableRegister,
 }
 
+// Should these be pub?
 pub struct Bus {
     pub boot_rom: [u8; 256],
     boot_rom_mapped: bool,

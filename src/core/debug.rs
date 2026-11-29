@@ -1,12 +1,5 @@
-use std::fmt::format;
-
-use crate::core::{
-    cpu,
-    gameboy::CycleInfo,
-    opcodes::{
-        OperandType, decode_cond, decode_r8, decode_r16, decode_r16mem, decode_r16stk,
-        parse_operand,
-    },
+use crate::core::opcodes::{
+    OperandType, decode_cond, decode_r8, decode_r16, decode_r16mem, decode_r16stk, parse_operand,
 };
 
 pub struct Debug;

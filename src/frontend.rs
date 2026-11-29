@@ -7,7 +7,6 @@ use raylib::{
 
 use crate::core::{
     debug::Debug,
-    gameboy::CycleInfo,
     joypad::JoypadState,
     registers::{Flag, Registers},
 };
@@ -63,7 +62,7 @@ impl Frontend {
     ) -> Self {
         let (mut raylib, thread) = raylib::init()
             .size(1280, 720)
-            .log_level(TraceLogLevel::LOG_ALL)
+            .log_level(TraceLogLevel::LOG_NONE)
             .title("Gameboy!")
             .build();
 
@@ -207,6 +206,16 @@ impl Frontend {
             .unwrap();
     }
 
+    pub fn trace_opcode(&mut self, address: u16, bytes: [u8; 3]) {
+        let opcode = Debug::opcode_to_string(bytes).to_uppercase();
+        self.opcode = format!("{:04X}: {}", address, opcode);
+    }
+
+    pub fn trace_next_opcode(&mut self, address: u16, bytes: [u8; 3]) {
+        let opcode = Debug::opcode_to_string(bytes).to_uppercase();
+        self.next_opcode = format!("{:04X}: {}", address, opcode);
+    }
+
     pub fn trace_registers(&mut self, registers: &Registers) {
         self.af = format!("AF: {:02X} {:02X}", registers.a, registers.f);
         self.bc = format!("BC: {:02X} {:02X}", registers.b, registers.c);
@@ -216,22 +225,6 @@ impl Frontend {
         self.pc = format!("PC: {:04X}", registers.pc);
 
         self.flags = format!("ZNHC: {:04b}", registers.f >> 4);
-    }
-
-    pub fn trace_cycle_info(&mut self, cycle_info: CycleInfo) {
-        if let Some(cpu_cycle_info) = cycle_info.cpu_cycle_info {
-            let opcode = Debug::opcode_to_string(cpu_cycle_info.opcode_bytes).to_uppercase();
-            self.opcode = format!("{:04X}: {}", cpu_cycle_info.opcode_address, opcode);
-
-            let next_opcode =
-                Debug::opcode_to_string(cpu_cycle_info.next_opcode_bytes).to_uppercase();
-            self.next_opcode = format!(
-                "{:04X}: {}",
-                cpu_cycle_info.next_opcode_address, next_opcode
-            );
-
-            self.trace_registers(&cpu_cycle_info.registers);
-        }
     }
 
     pub fn update(&mut self) -> Vec<Command> {
