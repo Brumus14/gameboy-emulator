@@ -23,11 +23,14 @@ enum CycleState {
 fn main() {
     let mut gameboy = Gameboy::new();
 
-    // let cartridge = Cartridge::from_file("./res/rom/Tetris.gb").unwrap();
+    let cartridge = Cartridge::from_file("./res/rom/Tetris.gb").unwrap();
 
-    let cartridge =
-        Cartridge::from_file("./res/rom/tests/blargg/cpu_instrs/individual/02-interrupts.gb")
-            .unwrap();
+    // let cartridge =
+    //     Cartridge::from_file("./res/rom/tests/blargg/cpu_instrs/individual/01-special.gb").unwrap();
+
+    // let cartridge =
+    //     Cartridge::from_file("./res/rom/tests/mealybug-tearoom-tests/ppu/m2_win_en_toggle.gb")
+    //         .unwrap();
 
     gameboy.load_cartridge(cartridge);
     gameboy.start();

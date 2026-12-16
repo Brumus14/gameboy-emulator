@@ -59,7 +59,7 @@ impl Mbc for Mbc1 {
     fn write(&mut self, rom: &Vec<u8>, ram: &mut Option<Vec<u8>>, address: u16, value: u8) {
         match address {
             0x0000..0x2000 => {
-                if value & 0xF == 0xA {
+                if value & 0b1111 == 0b1010 {
                     self.ram_enabled = true;
                 } else {
                     self.ram_enabled = false;

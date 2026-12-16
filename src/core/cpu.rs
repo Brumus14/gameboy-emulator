@@ -1,3 +1,6 @@
+use std::fs::File;
+use std::io::{BufWriter, Write};
+
 use crate::core::opcodes::{
     Cond, OperandType, R8, R16, R16mem, R16stk, decode_cond, decode_r8, decode_r16, decode_r16mem,
     decode_r16stk, get_cond, get_r8, get_r16, get_r16mem, get_r16stk, parse_operand, set_r8,
@@ -15,6 +18,8 @@ pub struct Cpu {
     interrupt_master_enable: bool,
     interrupt_master_enable_delay: Option<u8>,
     current_interrupt: Option<u8>,
+    log_state: bool,
+    log_file: BufWriter<File>,
 }
 
 impl Cpu {
@@ -28,6 +33,8 @@ impl Cpu {
             interrupt_master_enable: false,
             interrupt_master_enable_delay: None,
             current_interrupt: None,
+            log_state: false,
+            log_file: BufWriter::new(File::create("log.txt").unwrap()),
         }
     }
 
@@ -122,19 +129,29 @@ impl Cpu {
             }
         }
 
-        if self.cycle_counter == 0 && self.current_interrupt == None && self.interrupt_master_enable
+        if self.cycle_counter == 0
+            && self.current_interrupt.is_none()
+            && self.interrupt_master_enable
         {
             self.check_interrupts(bus);
         }
 
-        if self.current_interrupt != None {
-            let interrupt_completed = self.interrupt_service_routine(bus);
+        let handling_interrupt = self.current_interrupt.is_some();
 
-            if interrupt_completed {
-                self.cycle_counter = 0;
+        let completed = if handling_interrupt {
+            self.interrupt_service_routine(bus)
+        } else {
+            self.execute(bus)
+        };
+
+        if completed {
+            self.cycle_counter = 0;
+
+            if self.current_interrupt.is_some() {
                 self.current_interrupt = None;
+            } else {
+                self.cb_prefix = false;
 
-                // TODO: Remove this duplication
                 if let Some(delay) = self.interrupt_master_enable_delay {
                     if delay == 0 {
                         self.interrupt_master_enable = true;
@@ -143,33 +160,37 @@ impl Cpu {
                         self.interrupt_master_enable_delay = Some(delay - 1);
                     }
                 }
-            } else {
-                self.cycle_counter += 1;
             }
 
-            return false;
-        }
-
-        let instruction_completed = self.execute(bus);
-
-        if instruction_completed {
-            self.cycle_counter = 0;
-            self.cb_prefix = false;
-
-            if let Some(delay) = self.interrupt_master_enable_delay {
-                if delay == 0 {
-                    self.interrupt_master_enable = true;
-                    self.interrupt_master_enable_delay = None;
-                } else {
-                    self.interrupt_master_enable_delay = Some(delay - 1);
-                }
+            if !self.log_state && self.registers.pc.wrapping_sub(1) == 0x100 {
+                self.log_state = true;
             }
 
-            true
+            if self.log_state && !handling_interrupt {
+                writeln!(
+                    self.log_file,
+                    "A:{:02X} F:{:02X} B:{:02X} C:{:02X} D:{:02X} E:{:02X} H:{:02X} L:{:02X} SP:{:04X} PC:{:04X} PCMEM:{:02X},{:02X},{:02X},{:02X}",
+                    self.registers.a,
+                    self.registers.f,
+                    self.registers.b,
+                    self.registers.c,
+                    self.registers.d,
+                    self.registers.e,
+                    self.registers.h,
+                    self.registers.l,
+                    self.registers.sp,
+                    self.registers.pc.wrapping_sub(1),
+                    bus.read(self.registers.pc.wrapping_sub(1)),
+                    bus.read(self.registers.pc),
+                    bus.read(self.registers.pc.wrapping_add(1)),
+                    bus.read(self.registers.pc.wrapping_add(2)),
+                ).unwrap();
+            }
         } else {
             self.cycle_counter += 1;
-            false
         }
+
+        completed && !handling_interrupt
     }
 
     pub fn execute(&mut self, bus: &mut Bus) -> bool {
@@ -640,7 +661,7 @@ impl Cpu {
                     let h = (value & 0xF) == 0;
 
                     self.registers.set_flag(Flag::Z, result == 0);
-                    self.registers.set_flag(Flag::N, false);
+                    self.registers.set_flag(Flag::N, true);
                     self.registers.set_flag(Flag::H, h);
 
                     self.registers.ir = bus.read(self.registers.pc);
@@ -1043,8 +1064,17 @@ impl Cpu {
 
     // TODO: Implement this
     fn halt(&mut self, bus: &mut Bus) -> bool {
-        self.halted = true;
-        self.registers.ir = bus.read(self.registers.pc);
+        if !self.interrupt_master_enable
+            && bus.interrupts.enable & bus.interrupts.flag & 0b00011111 != 0
+        {
+            // halt bug
+            self.registers.ir = bus.read(self.registers.pc);
+        } else {
+            self.halted = true;
+            self.registers.ir = bus.read(self.registers.pc);
+            self.registers.pc = self.registers.pc.wrapping_add(1);
+        }
+
         true
     }
 
@@ -2000,7 +2030,8 @@ impl Cpu {
                     self.registers.set_flag(Flag::N, false);
                     self.registers.set_flag(Flag::H, false);
                     self.registers.set_flag(Flag::C, c);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;
@@ -2049,7 +2080,8 @@ impl Cpu {
                     self.registers.set_flag(Flag::N, false);
                     self.registers.set_flag(Flag::H, false);
                     self.registers.set_flag(Flag::C, c);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;
@@ -2100,7 +2132,8 @@ impl Cpu {
                     self.registers.set_flag(Flag::N, false);
                     self.registers.set_flag(Flag::H, false);
                     self.registers.set_flag(Flag::C, c);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;
@@ -2151,7 +2184,8 @@ impl Cpu {
                     self.registers.set_flag(Flag::N, false);
                     self.registers.set_flag(Flag::H, false);
                     self.registers.set_flag(Flag::C, c);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;
@@ -2200,7 +2234,8 @@ impl Cpu {
                     self.registers.set_flag(Flag::N, false);
                     self.registers.set_flag(Flag::H, false);
                     self.registers.set_flag(Flag::C, c);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;
@@ -2251,7 +2286,8 @@ impl Cpu {
                     self.registers.set_flag(Flag::N, false);
                     self.registers.set_flag(Flag::H, false);
                     self.registers.set_flag(Flag::C, c);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;
@@ -2298,7 +2334,8 @@ impl Cpu {
                     self.registers.set_flag(Flag::N, false);
                     self.registers.set_flag(Flag::H, false);
                     self.registers.set_flag(Flag::C, false);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;
@@ -2347,7 +2384,8 @@ impl Cpu {
                     self.registers.set_flag(Flag::N, false);
                     self.registers.set_flag(Flag::H, false);
                     self.registers.set_flag(Flag::C, c);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;
@@ -2423,7 +2461,8 @@ impl Cpu {
                 2 => {
                     let result = self.registers.z & !(1 << b3);
                     set_r8(r8, result, &mut self.registers, bus);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;
@@ -2458,7 +2497,8 @@ impl Cpu {
                 2 => {
                     let result = self.registers.z | (1 << b3);
                     set_r8(r8, result, &mut self.registers, bus);
-
+                }
+                3 => {
                     self.registers.ir = bus.read(self.registers.pc);
                     self.registers.pc = self.registers.pc.wrapping_add(1);
                     return true;

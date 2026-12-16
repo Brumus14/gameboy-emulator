@@ -9,6 +9,7 @@ pub struct Graphics {
     scx: u8,
     ly: u8,
     lyc: u8,
+    oam: u8,
     bgp: u8,
     obp0: u8,
     obp1: u8,
@@ -18,12 +19,12 @@ pub struct Graphics {
     x: u8,
     y_condition: bool,
     counter: u8,
-    window_active: bool,
     window_row: u8,
 
     penalty: u16,
 
-    overlapping_object_indexes: Vec<u8>,
+    line_object_indexes: [u8; 10],
+    line_object_indexes_length: u8,
 }
 
 impl Graphics {
@@ -39,6 +40,7 @@ impl Graphics {
             scx: 0,
             ly: 0,
             lyc: 0,
+            oam: 0,
             bgp: 0,
             obp0: 0,
             obp1: 0,
@@ -48,38 +50,38 @@ impl Graphics {
             x: 0,
             y_condition: false,
             counter: 0,
-            window_active: false,
             window_row: 0,
 
             penalty: 0,
 
-            overlapping_object_indexes: Vec::new(),
+            line_object_indexes: [0; 10],
+            line_object_indexes_length: 0,
         }
     }
 
     pub fn read(&self, address: u16) -> u8 {
         match address {
             0x8000..0xA000 => {
-                // if self.get_mode() != 3 {
-                self.video_ram[(address - 0x8000) as usize]
-                // } else {
-                //     0xFF
-                // }
+                if self.get_mode() != 3 {
+                    self.video_ram[(address - 0x8000) as usize]
+                } else {
+                    0xFF
+                }
             }
             0xFE00..0xFEA0 => {
-                // if self.get_mode() != 2 && self.get_mode() != 3 {
-                self.object_attribute_memory[(address - 0xFE00) as usize]
-                // } else {
-                //     0xFF
-                // }
+                if self.get_mode() != 2 && self.get_mode() != 3 {
+                    self.object_attribute_memory[(address - 0xFE00) as usize]
+                } else {
+                    0xFF
+                }
             }
             0xFF40 => self.lcdc,
-            0xFF41 => self.stat,
+            0xFF41 => 0b10000000 | self.stat,
             0xFF42 => self.scy,
             0xFF43 => self.scx,
             0xFF44 => self.ly,
             0xFF45 => self.lyc,
-            0xFF46 => 0, // TODO: Implement
+            0xFF46 => self.oam, // TODO: Implement
             0xFF47 => self.bgp,
             0xFF48 => self.obp0,
             0xFF49 => self.obp1,
@@ -92,21 +94,22 @@ impl Graphics {
     pub fn write(&mut self, address: u16, value: u8) {
         match address {
             0x8000..0xA000 => {
-                // if self.get_mode() != 3 {
-                self.video_ram[(address - 0x8000) as usize] = value
-                // }
+                if self.get_mode() != 3 {
+                    self.video_ram[(address - 0x8000) as usize] = value
+                }
             }
             0xFE00..0xFEA0 => {
-                // if self.get_mode() != 2 && self.get_mode() != 3 {
-                self.object_attribute_memory[(address - 0xFE00) as usize] = value
-                // }
+                if self.get_mode() != 2 && self.get_mode() != 3 {
+                    self.object_attribute_memory[(address - 0xFE00) as usize] = value
+                }
             }
             0xFF40 => self.lcdc = value,
-            0xFF41 => self.stat = value & 0b11111100,
+            0xFF41 => self.stat = value & 0b01111000,
             0xFF42 => self.scy = value,
             0xFF43 => self.scx = value,
             0xFF44 => (),
             0xFF45 => self.lyc = value,
+            0xFF46 => self.oam = value,
             0xFF47 => self.bgp = value,
             0xFF48 => self.obp0 = value,
             0xFF49 => self.obp1 = value,
@@ -127,7 +130,7 @@ impl Graphics {
     fn draw_pixel(&mut self) {
         if self.counter == self.wx && (self.lcdc >> 5) & 1 == 1 {
             self.window_row += 1;
-            self.window_active = true;
+            self.lcdc |= 1 << 5;
         }
 
         if self.lcdc & 1 == 0 {
@@ -141,7 +144,7 @@ impl Graphics {
         let tile_x = self.x.wrapping_add(self.scx) / 8;
         let tile_column = self.x.wrapping_add(self.scx) % 8;
 
-        let tile_map_address_offset = if !self.window_active {
+        let tile_map_address_offset = if (self.lcdc >> 5) & 1 != 1 {
             if (self.lcdc >> 3) & 1 == 1 {
                 0x1C00
             } else {
@@ -173,13 +176,15 @@ impl Graphics {
 
         let mut value = (self.bgp >> (palette_index * 2)) & 0b11;
 
-        for index in &self.overlapping_object_indexes {
-            let x = self.object_attribute_memory[(*index as usize) * 4 + 1];
+        for i in 0..(self.line_object_indexes_length as usize) {
+            let index = self.line_object_indexes[i];
+
+            let x = self.object_attribute_memory[(index as usize) * 4 + 1];
 
             if self.x + 8 >= x && self.x < x {
-                let y = self.object_attribute_memory[(*index as usize) * 4];
-                let tile_index = self.object_attribute_memory[(*index as usize) * 4 + 2];
-                let flags = self.object_attribute_memory[(*index as usize) * 4 + 3];
+                let y = self.object_attribute_memory[(index as usize) * 4];
+                let tile_index = self.object_attribute_memory[(index as usize) * 4 + 2];
+                let flags = self.object_attribute_memory[(index as usize) * 4 + 3];
 
                 let tile_address_offset = (tile_index as u16) * 16;
 
@@ -224,7 +229,7 @@ impl Graphics {
                 self.y_condition = true;
             }
 
-            self.window_active = false;
+            self.lcdc &= !(1 << 5);
         }
 
         if self.ly < 144 {
@@ -233,23 +238,34 @@ impl Graphics {
                 self.penalty = 0;
 
                 let object_pixel_height = if (self.lcdc >> 2) & 1 == 1 { 16 } else { 8 };
-                self.overlapping_object_indexes.clear();
+                self.line_object_indexes_length = 0;
 
                 for i in 0..40 {
                     let y = self.object_attribute_memory[i * 4];
 
                     if self.ly + 16 >= y && self.ly + 16 < y + object_pixel_height {
-                        self.overlapping_object_indexes.push(i as u8);
+                        // TODO: Sort into drawing priority
+                        self.line_object_indexes[self.line_object_indexes_length as usize] =
+                            i as u8;
+                        self.line_object_indexes_length += 1;
+
+                        if self.line_object_indexes_length == 10 {
+                            break;
+                        }
                     }
                 }
             } else if self.dot_count == 80 {
-                self.counter += 7;
                 self.set_mode(3);
                 self.penalty += 12 + (self.scx % 8) as u16;
             }
 
             if self.get_mode() == 3 && self.penalty == 0 {
+                if self.x == 0 {
+                    self.counter += 7;
+                }
+
                 self.draw_pixel();
+                self.counter += 1;
 
                 if self.x == 159 {
                     self.set_mode(0);

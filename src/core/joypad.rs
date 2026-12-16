@@ -32,7 +32,7 @@ impl Joypad {
     }
 
     pub fn read(&self) -> u8 {
-        let mut value: u8 = 0;
+        let mut value: u8 = 0b11000000;
 
         if (self.register >> 4) & 1 == 0 {
             if self.state.right {

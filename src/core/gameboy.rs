@@ -47,6 +47,7 @@ impl Gameboy {
 
     // Returns true if instruction completed
     pub fn cycle(&mut self) -> bool {
+        self.bus.cycle();
         let instruction_completed = self.cpu.cycle(&mut self.bus);
 
         for _ in 0..4 {

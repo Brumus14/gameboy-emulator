@@ -14,19 +14,19 @@ age-test-roms
 blargg
 0   cpu_instrs
 X       01-special
-X       02-interrupts
+0       02-interrupts
 X       03-op sp,hl.gb
 X       04-op r,imm.gb
 X       05-op rp.gb
 X       06-ld r,r.gb
 X       07-jr,jp,call,ret,rst.gb
 X       08-misc instrs.gb
-X       09-op r,r.gb
+0       09-op r,r.gb
 X       10-bit ops.gb
-X       11-op a,(hl).gb
+0       11-op a,(hl).gb
 X   instr_timing
-0   mem_timing
-0   mem_timing-2
+X   mem_timing
+X   mem_timing-2
 0   interrupt_time
 0   oam_bug
 0   dmg_sound
